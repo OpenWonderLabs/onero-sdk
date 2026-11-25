@@ -1,0 +1,22 @@
+README.md
+  h_18980c340e148a 7
+README_en.md
+  h_18980c340e148a 7
+onero_sdk/__init__.py
+  h_18980c340e148a 106
+pyproject.toml
+  h_18980c340e148a 7
+tests/test_release_metadata.py
+  h_18980c340e148a 13,16-17,44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6c5f2ca6baf691b997a2a43c7ba1a741c6ce68b1",
+  "prompts": {},
+  "humans": {
+    "h_18980c340e148a": {
+      "author": "Albert Lv <altair.albert@gmail.com>"
+    }
+  }
+}
