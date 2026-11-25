@@ -1,0 +1,24 @@
+README.md
+  h_18980c340e148a 7-8,866,868,870,873-881,883-893,895
+README_en.md
+  h_18980c340e148a 7-8,860,862,864,867-875,877-887,889
+examples/gripper_pick_place.py
+  h_18980c340e148a 1,3-4,7-8,13,16,28-29,43-47,49
+onero_sdk/__init__.py
+  h_18980c340e148a 102
+pyproject.toml
+  h_18980c340e148a 7,35
+tests/test_release_metadata.py
+  h_18980c340e148a 1-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0d411c8a94a40fce6c4bfc2d72fac5f37bf2f396",
+  "prompts": {},
+  "humans": {
+    "h_18980c340e148a": {
+      "author": "Albert Lv <altair.albert@gmail.com>"
+    }
+  }
+}
