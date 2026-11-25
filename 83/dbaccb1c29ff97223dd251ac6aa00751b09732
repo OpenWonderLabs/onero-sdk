@@ -1,0 +1,22 @@
+docs/guide_grippers.md
+  h_18980c340e148a 99-136
+onero_sdk/__init__.py
+  h_18980c340e148a 20-23,120-122
+onero_sdk/grippers.py
+  h_18980c340e148a 18,226,236-240
+onero_sdk/tactile.py
+  h_18980c340e148a 1-220
+tests/test_grippers.py
+  h_18980c340e148a 157-234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "83dbaccb1c29ff97223dd251ac6aa00751b09732",
+  "prompts": {},
+  "humans": {
+    "h_18980c340e148a": {
+      "author": "Albert Lv <altair.albert@gmail.com>"
+    }
+  }
+}
