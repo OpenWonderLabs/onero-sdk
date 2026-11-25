@@ -1,0 +1,20 @@
+README.md
+  h_18980c340e148a 7
+README_en.md
+  h_18980c340e148a 7
+pyproject.toml
+  h_18980c340e148a 35
+tests/test_release_metadata.py
+  h_18980c340e148a 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0ffef38d9d155e4f354f87dace3200634fbd1e7d",
+  "prompts": {},
+  "humans": {
+    "h_18980c340e148a": {
+      "author": "Albert Lv <altair.albert@gmail.com>"
+    }
+  }
+}
