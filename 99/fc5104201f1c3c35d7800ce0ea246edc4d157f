@@ -1,0 +1,20 @@
+README.md
+  h_18980c340e148a 895
+README_en.md
+  h_18980c340e148a 889
+docs/guide_grippers.md
+  h_18980c340e148a 3
+docs/protocol_gripper_can.md
+  h_18980c340e148a 1,33-34,163,186,214,228,236-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "99fc5104201f1c3c35d7800ce0ea246edc4d157f",
+  "prompts": {},
+  "humans": {
+    "h_18980c340e148a": {
+      "author": "Albert Lv <altair.albert@gmail.com>"
+    }
+  }
+}
