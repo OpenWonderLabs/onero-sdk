@@ -260,12 +260,37 @@ def encode_reset_params(can_id: int) -> bytes:
 
 # --- ID Operations ---
 
-GET_ID_DATA = bytes([0x55])
+GET_ID_DATA = bytes([0x55, 0x00, 0x00, 0xAA])
 
 
-def encode_set_id(new_can_id: int, new_mst_id: int) -> bytes:
+def _validate_device_id(device_id: int, name: str = "device_id") -> int:
+    if isinstance(device_id, bool) or not isinstance(device_id, int):
+        raise ValueError(f"{name} must be an integer")
+    if not 0 <= device_id <= 0xEF:
+        raise ValueError(f"{name} must be in [0x00, 0xEF]")
+    return device_id
+
+
+def associated_mst_id(device_id: int) -> int:
+    return _validate_device_id(device_id) + 0x10
+
+
+def encode_get_id() -> bytes:
+    return GET_ID_DATA
+
+
+def encode_set_id(new_can_id: int, new_mst_id: Optional[int] = None) -> bytes:
     # DLC=4: [0xAA, CANId(1B), MstId(1B), 0x55]
-    return bytes([0xAA, new_can_id & 0xFF, new_mst_id & 0xFF, 0x55])
+    new_can_id = _validate_device_id(new_can_id, "new_can_id")
+    expected_mst_id = associated_mst_id(new_can_id)
+    if new_mst_id is None:
+        new_mst_id = expected_mst_id
+    if new_mst_id != expected_mst_id:
+        raise ValueError(
+            "new_mst_id must be associated with new_can_id "
+            "(new_mst_id = new_can_id + 0x10)"
+        )
+    return bytes([0xAA, new_can_id, new_mst_id, 0x55])
 
 
 def decode_get_id(data: bytes) -> tuple[int, int]:

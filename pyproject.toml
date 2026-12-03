@@ -34,6 +34,9 @@ dev = ["pytest>=7.0", "pytest-cov>=4.0"]
 [project.urls]
 Repository = "https://github.com/OpenWonderLabs/onero-sdk"
 
+[project.scripts]
+onero-can = "onero_sdk.tools.can_admin:main"
+
 [tool.setuptools.packages.find]
 include = ["onero_sdk*"]
 

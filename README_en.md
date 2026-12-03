@@ -1120,3 +1120,16 @@ Log levels used:
 - `examples/trajectory_planning_demo.py` — Trajectory profiles comparison (trapezoidal, S-curve, Ruckig, TOPP-RA)
 - `examples/mujoco_trajectory_comparison.py` — MuJoCo validation of trajectory profiles (automated checks)
 - `examples/dual_arm_mujoco_demo.py` — Dual-arm simulation with torso + desk
+
+## CAN Device Diagnostic Tool
+
+The standalone `onero-can` tool checks communication, firmware versions, and serial numbers for A1 joints J1-J7 and the optional gripper. It can also change one device ID or prepare an isolated replacement motor without depending on `Arm` or sending motion targets.
+
+```bash
+onero-can layout
+onero-can diagnose-arm --channel can0 --model A1R
+onero-can info --channel can0 --role J3
+onero-can prepare-replacement --channel can0 --role J3
+```
+
+Before changing an ID, connect only the target device to the CAN channel. See [CAN Device Diagnostics and Replacement Tool](docs/can_device_tools.md) for the API, CLI, and safety constraints.

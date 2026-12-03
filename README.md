@@ -1136,6 +1136,19 @@ logging.getLogger("onero_sdk").setLevel(logging.DEBUG)
 - `examples/trajectory_planning_demo.py` — 轨迹规划对比（梯形、S曲线、Ruckig、TOPP-RA）
 - `examples/mujoco_trajectory_comparison.py` — MuJoCo 轨迹验证（自动化正确性检查）
 
+## CAN 设备诊断工具
+
+独立的 `onero-can` 工具可检查 A1 的 J1-J7 和可选夹爪通信状态、固件版本与序列号，也可在隔离总线上修改单个设备 ID 或准备替换电机。它不依赖 `Arm`，不会发送运动目标。
+
+```bash
+onero-can layout
+onero-can diagnose-arm --channel can0 --model A1R
+onero-can info --channel can0 --role J3
+onero-can prepare-replacement --channel can0 --role J3
+```
+
+修改 ID 前必须确保目标设备单独连接到该 CAN 通道。完整接口、安全限制和 CLI 说明见 [CAN 设备诊断与替换工具](docs/can_device_tools.md)。
+
 ## ROS2 / MoveIt2 / LeRobot 集成
 
 本项目支持三种主流框架集成，详细使用指南如下：
