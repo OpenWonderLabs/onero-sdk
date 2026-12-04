@@ -1,0 +1,32 @@
+README.md
+  h_18980c340e148a 1139-1151
+README_en.md
+  h_18980c340e148a 1123-1135
+docs/can_device_tools.md
+  h_18980c340e148a 1-693
+onero_sdk/protocol.py
+  h_18980c340e148a 263,266-282,284-293
+onero_sdk/tools/__init__.py
+  h_18980c340e148a 1-21
+onero_sdk/tools/can_admin.py
+  h_18980c340e148a 1-284
+onero_sdk/tools/can_device.py
+  h_18980c340e148a 1-376
+pyproject.toml
+  h_18980c340e148a 37-39
+tests/test_can_admin_cli.py
+  h_18980c340e148a 1-101
+tests/test_can_device_tools.py
+  h_18980c340e148a 1-247
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "095e6d8f7b8571d3d18bb3e51a9263cf77fb4211",
+  "prompts": {},
+  "humans": {
+    "h_18980c340e148a": {
+      "author": "Albert Lv <altair.albert@gmail.com>"
+    }
+  }
+}
