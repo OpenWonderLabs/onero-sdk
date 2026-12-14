@@ -48,6 +48,8 @@ class RegisterID(IntEnum):
     KI_APR = 28
     OV_VALUE = 29
     SUB_VER = 36
+    KP_MAX = 82
+    KD_MAX = 83
 
 
 @dataclass
@@ -212,6 +214,13 @@ CLEAR_ERROR_DATA = bytes([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFB])
 # All via CAN ID 0x7FF
 
 PARAM_FRAME_ID = 0x7FF
+
+
+def is_param_response(data: bytes, can_id: int) -> bool:
+    """Recognize management replies, including replies arriving after timeout."""
+    return (len(data) >= 4
+            and int.from_bytes(data[:2], "little") == can_id
+            and data[2] in (0x33, 0x55))
 
 
 def encode_read_param(can_id: int, reg_id: int) -> bytes:

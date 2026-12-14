@@ -42,6 +42,16 @@ pip install -e ".[python-can]" # + optional python-can/direct SLCAN transport
 pip install -e ".[full]"      # everything
 ```
 
+On first `enable()`, the hardware CAN backend reads each motor's `KP_MAX`
+(RID 82) and `KD_MAX` (RID 83), with a 100 ms timeout per register. Finite
+positive replies set that motor's MIT codec and adaptive gain limits. Missing,
+invalid, or failed reads fall back independently to `KP_MAX=500`, `KD_MAX=5`.
+An unreadable KD_MAX also overrides impedance-command damping with the model
+defaults: `[4, 4, 4, 4, 1, 1, 1]` for A1. Explicit pure torque commands retain
+`kp=kd=0`. Logs identify `device/default` sources. Control cycles and repeated
+`enable()` calls do not read registers again; simulation keeps the original
+500/5 limits. No motor firmware parameters are written or saved.
+
 ## Debug UI
 
 The built-in browser UI can control hardware or MuJoCo simulation:

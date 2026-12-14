@@ -19,6 +19,6 @@ Backend interface operates at the **arm level** — all joints simultaneously.
 
 - MuJoCo backend is straightforward: one `mj_step` maps directly to one arm-level command cycle.
 - Real CAN backend internally iterates over motors, but presents the same whole-arm interface.
-- Single-motor operations (parameter tuning, error clearing) are only available via direct CAN access, not through the backend abstraction. This is intentional — these are hardware-debug operations, not user-facing workflow.
+- Explicit single-motor operations (parameter tuning, error clearing) are only available via direct CAN access, not through the backend abstraction. The CAN backend internally reads per-motor KP_MAX/KD_MAX once on first enable to initialize its codec; this does not expose per-motor control or parameter writes through the Backend interface.
 - Adding a new arm model (different DOF count) only requires a new Model Registry entry and a backend that handles that many joints.
 - If we ever need per-motor backend flexibility (e.g., heterogeneous actuator buses), this decision would need revisiting.

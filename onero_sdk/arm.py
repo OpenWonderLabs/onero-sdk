@@ -126,15 +126,22 @@ class Arm(ArmTransformsMixin):
         if backend is not None:
             raw_backend = backend
         else:
-            from .can_backend import CanBackend
             raw_backend = CanBackend(
                 channel, self._model_info.joints,
                 on_response=self._on_can_response,
                 on_fault=self._on_can_fault,
                 bus=can_bus,
+                fallback_kds=list(self._model_info.default_kd_values or
+                                  [self._model_info.default_kd] * self.num_joints),
             )
 
         self._channel = channel or getattr(can_bus, "channel", None)
+        gain_backend = raw_backend
+        while isinstance(gain_backend, ZeroOffsetBackend):
+            gain_backend = gain_backend.inner
+        self._gain_backend = gain_backend if isinstance(gain_backend, CanBackend) else None
+        self._motor_gain_limits = (self._gain_backend.gain_limits
+                                   if self._gain_backend is not None else None)
 
         # CAN end effectors share this Arm's single transport and I/O lock.
         # This is required for direct SLCAN (the serial device cannot be opened
@@ -250,6 +257,7 @@ class Arm(ArmTransformsMixin):
             dynamics_fn=self._get_dynamics,
             reflected_inertia=self._reflected_inertia,
             cache_interval=10,
+            gain_limits=self._motor_gain_limits,
         )
 
         # Cartesian velocity safety is enabled by default. Near singularities
@@ -1975,8 +1983,16 @@ class Arm(ArmTransformsMixin):
             raise OneroConfigError(
                 "model velocity gain arrays must match the joint count"
             )
-        if (any(not math.isfinite(v) or not 0.0 <= v <= 500.0 for v in kps)
-                or any(not math.isfinite(v) or not 0.0 <= v <= 5.0 for v in kds)):
+        if self._gain_backend is not None:
+            kds = self._gain_backend.effective_kds(kps, kds)
+        kp_max = ([limit.kp_max for limit in self._motor_gain_limits]
+                  if self._motor_gain_limits is not None else [500.0] * self.num_joints)
+        kd_max = ([limit.kd_max for limit in self._motor_gain_limits]
+                  if self._motor_gain_limits is not None else [5.0] * self.num_joints)
+        if (any(not math.isfinite(v) or not 0.0 <= v <= maximum
+                for v, maximum in zip(kps, kp_max))
+                or any(not math.isfinite(v) or not 0.0 <= v <= maximum
+                       for v, maximum in zip(kds, kd_max))):
             raise OneroConfigError(
                 "model velocity gains exceed MIT codec ranges"
             )

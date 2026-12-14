@@ -7,6 +7,7 @@ and achieves higher control frequencies than sequential send-wait.
 """
 
 import logging
+import math
 import threading
 import time
 from typing import Optional
@@ -19,6 +20,7 @@ from .protocol import (
     encode_mit, encode_pos_vel, encode_velocity, decode_feedback,
     mit_frame_id, pos_vel_frame_id, vel_frame_id,
     ENABLE_DATA, DISABLE_DATA, SET_ZERO_DATA, CLEAR_ERROR_DATA,
+    RegisterID, is_param_response,
 )
 from .model_registry import JointSpec
 from .exceptions import OneroConnectionError, OneroHardwareError
@@ -47,7 +49,8 @@ class CanBackend(ArmBackend):
                  on_miss: Optional[callable] = None,
                  on_fault: Optional[callable] = None,
                  bus: Optional[CanTransport] = None,
-                 on_response: Optional[callable] = None):
+                 on_response: Optional[callable] = None,
+                 fallback_kds: Optional[list[float]] = None):
         """
         Args:
             channel: SocketCAN interface name (e.g. "can0"). Must be UP when
@@ -60,9 +63,19 @@ class CanBackend(ArmBackend):
                  transfers to this backend and it is closed by close().
             on_response: Callback(joint_index, received) for every joint in a
                          command response batch, including successful responses.
+            fallback_kds: Per-joint damping when KD_MAX cannot be read. Defaults
+                          to 1.0; Arm supplies its model's calibrated defaults.
         """
         if bus is None and channel is None:
             raise ValueError("channel is required when bus is not provided")
+        self._fallback_kds = ([1.0] * len(joint_specs) if fallback_kds is None
+                              else list(fallback_kds))
+        if (len(self._fallback_kds) != len(joint_specs)
+                or any(not math.isfinite(kd) or not 0 <= kd <= MotorLimits().kd_max
+                       for kd in self._fallback_kds)):
+            raise ValueError("fallback_kds must match joints and be within [0, 5]")
+        self._kd_read_failed = [False] * len(joint_specs)
+        self._gain_ranges_initialized = False
         self._channel = channel or getattr(bus, "channel", None) or type(bus).__name__
         self._joint_specs = joint_specs
         self._num_joints = len(joint_specs)
@@ -86,8 +99,8 @@ class CanBackend(ArmBackend):
         self._motors: list[Motor] = []
         self._response_ids: list[int] = []
         for spec in joint_specs:
-            # MIT codec ranges are motor-protocol constants.  Keep them
-            # separate from URDF joint velocity/effort safety limits.
+            # P/V/T codec ranges stay separate from URDF safety limits.
+            # First enable replaces Kp/Kd ranges with each motor's registers.
             limits = MotorLimits(
                 p_max=spec.encoding_p_max,
                 v_max=spec.codec_v_max,
@@ -107,6 +120,53 @@ class CanBackend(ArmBackend):
     @property
     def num_joints(self) -> int:
         return self._num_joints
+
+    @property
+    def gain_limits(self) -> tuple[MotorLimits, ...]:
+        """Per-motor codec ranges, updated in place on first enable()."""
+        return tuple(motor.limits for motor in self._motors)
+
+    def effective_kds(self, kps: list[float], kds: list[float]) -> list[float]:
+        """Apply startup damping fallback only to motors with unreadable KD_MAX."""
+        if (len(kps) != self._num_joints or len(kds) != self._num_joints
+                or any(not math.isfinite(kd) or kd < 0 for kd in kds)):
+            raise ValueError("kds must match joints and be finite and non-negative")
+        # An explicit kp=kd=0 is a pure-torque command, including servoj().
+        return [default if failed and (kp != 0 or kd != 0) else kd
+                for kp, kd, default, failed in
+                zip(kps, kds, self._fallback_kds, self._kd_read_failed)]
+
+    def _initialize_gain_ranges(self) -> None:
+        if self._gain_ranges_initialized:
+            return
+        defaults = MotorLimits()
+        for i, motor in enumerate(self._motors):
+            for register, field in ((RegisterID.KP_MAX, "kp_max"),
+                                    (RegisterID.KD_MAX, "kd_max")):
+                reason = "timeout"
+                try:
+                    value = motor.read_param(register, timeout=0.1)
+                except OSError as error:
+                    value = None
+                    reason = str(error)
+                valid = value is not None and math.isfinite(value) and value > 0
+                if register == RegisterID.KD_MAX:
+                    self._kd_read_failed[i] = not valid
+                if not valid:
+                    if value is not None:
+                        reason = "invalid value"
+                    value = getattr(defaults, field)
+                    logger.warning(
+                        "%s J%d RID %d (%s): %s; default range=%g%s",
+                        self._channel, i + 1, register, register.name, reason, value,
+                        f", fallback kd={self._fallback_kds[i]:g}"
+                        if register == RegisterID.KD_MAX else "",
+                    )
+                setattr(motor.limits, field, value)
+                logger.info("%s J%d %s=%g (%s)", self._channel, i + 1,
+                            register.name, value, "device" if valid else "default")
+        self._bus.flush_rx()
+        self._gain_ranges_initialized = True
 
     def bind_can_device(self, device) -> None:
         """Bind an auxiliary CAN device to this backend's bus and I/O lock.
@@ -150,6 +210,8 @@ class CanBackend(ArmBackend):
             startup_states.append(state)
 
         startup_errors = {int(state.error) for state in startup_states}
+        if startup_errors in ({int(MotorError.ENABLED)}, {int(MotorError.DISABLED)}):
+            self._initialize_gain_ranges()
         if startup_errors == {int(MotorError.ENABLED)}:
             self._enabled = True
             self._bus.flush_rx()
@@ -230,6 +292,7 @@ class CanBackend(ArmBackend):
                 torques: list[float]) -> ArmState:
         with self._lock:
             ts = time.monotonic()
+            kds = self.effective_kds(kps, kds)
 
             # Encode every joint before the first bus write so an invalid
             # value cannot result in a partially sent arm command.
@@ -336,6 +399,11 @@ class CanBackend(ArmBackend):
         for i, motor in enumerate(self._motors):
             resp_id = self._response_ids[i]
             frame = received.get(resp_id)
+            # A delayed parameter reply must never be decoded as joint state.
+            if frame is not None and (frame.can_id != resp_id or frame.dlc != 8
+                                      or len(frame.data) != 8
+                                      or is_param_response(frame.data, motor.can_id)):
+                frame = None
 
             if frame is not None:
                 state = decode_feedback(frame.data, motor.limits)
