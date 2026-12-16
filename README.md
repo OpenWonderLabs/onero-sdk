@@ -43,6 +43,11 @@ pip install -e ".[python-can]" # + 可选 python-can/SLCAN 串口直连
 pip install -e ".[full]"      # 全部安装
 ```
 
+真机首次 `enable()` 逐电机读取 KP_MAX（RID 82）和 KD_MAX（RID 83），每项超时 100 ms，
+读回值用于 MIT 编码及自适应增益上限。读取失败的量程回退为 `500/5`；KD_MAX 失败的
+关节同时回退至型号默认 Kd（A1：`[4,4,4,4,1,1,1]`），纯力矩指令仍为 `kp=kd=0`。
+日志标明 `device/default`；后续不重复读取，不写入固件参数，仿真保持原有量程。
+
 ## Debug UI 调试面板
 
 内置 Web 调试面板，无需额外依赖，打开浏览器即可交互式调试真机或仿真：

@@ -14,6 +14,8 @@ import logging
 
 import numpy as np
 
+from .protocol import MotorLimits
+
 logger = logging.getLogger(__name__)
 
 
@@ -69,7 +71,8 @@ class GainPolicy:
                  fallback_kp: float = 50.0, fallback_kd: float = 1.0,
                  dynamics_fn=None,
                  reflected_inertia=None,
-                 cache_interval: int = 10):
+                 cache_interval: int = 10,
+                 gain_limits: tuple[MotorLimits, ...] | None = None):
         self._stiffness = stiffness
         self._fallback_kp = fallback_kp
         self._fallback_kd = fallback_kd
@@ -78,6 +81,9 @@ class GainPolicy:
         self._cache_interval = cache_interval
         self._cache_M = None
         self._cache_counter = 0
+        # CAN startup updates these per-motor objects in place. Simulation
+        # retains the original static codec limits.
+        self._gain_limits = gain_limits
 
     @property
     def stiffness(self) -> Stiffness:
@@ -93,7 +99,7 @@ class GainPolicy:
         Compute adaptive kp/kd from current mass matrix.
 
         Gains are scaled proportionally per-joint so that neither kp nor kd
-        exceeds the motor protocol limits (kp_max=500, kd_max=5), preserving
+        exceeds the motor protocol limits (500/5 unless read from CAN), preserving
         the damping ratio to avoid oscillation.
 
         Args:
@@ -116,15 +122,18 @@ class GainPolicy:
         kds = 2.0 * zeta * np.sqrt(kps * M_diag)
 
         # Scale proportionally to maintain damping ratio within protocol limits
-        kp_scale = np.minimum(1.0, _KP_MAX / np.maximum(kps, 1e-10))
-        kd_scale = np.minimum(1.0, _KD_MAX / np.maximum(kds, 1e-10))
+        kp_max = (_KP_MAX if self._gain_limits is None else
+                  np.array([limit.kp_max for limit in self._gain_limits]))
+        kd_max = (_KD_MAX if self._gain_limits is None else
+                  np.array([limit.kd_max for limit in self._gain_limits]))
+        kp_scale = np.minimum(1.0, kp_max / np.maximum(kps, 1e-10))
+        kd_scale = np.minimum(1.0, kd_max / np.maximum(kds, 1e-10))
         scale = np.minimum(kp_scale, kd_scale)
         kps *= scale
         kds *= scale
 
-        # Enforce safety floor. Applied after the ceiling so it wins on the
-        # low end; the two regimes are disjoint in practice (floor bumps only
-        # tiny-M joints, ceiling scales only huge-M ones).
+        # Raise tiny-M gains to the safety floors, then recheck each motor's
+        # firmware ceiling below (a read ceiling can be smaller than a floor).
         below_floor = kps < _KP_FLOOR
         if np.any(below_floor):
             kps[below_floor] = _KP_FLOOR
@@ -135,6 +144,9 @@ class GainPolicy:
                 _KP_FLOOR * np.maximum(M_diag[below_floor], 1e-6)
             )
         np.maximum(kds, _KD_FLOOR, out=kds)
+        # Firmware ranges may be smaller than the adaptive safety floors.
+        np.minimum(kps, kp_max, out=kps)
+        np.minimum(kds, kd_max, out=kds)
 
         return kps.tolist(), kds.tolist()
 
