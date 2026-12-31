@@ -29,7 +29,7 @@ def main() -> None:
             "ceiling",
         ],
         help=(
-            "Hardware mounting preset. 'default' preserves the original "
+            "Mounting preset. 'default' preserves the original "
             "single/dual-arm defaults (default: default)"
         ),
     )
@@ -99,6 +99,9 @@ def main() -> None:
             return OmniPickerGripper(can_id=args.gripper_can_id, **common)
         return OneroGripper()
 
+    mounting = None if args.mount == "default" else args.mount
+    dual_mounting = (dict(left_mounting=mounting, right_mounting=mounting)
+                     if mounting is not None else {})
     if args.sim:
         # Simulation backend. Keep joint/rate limits, but disable the hardware
         # tracking-error watchdog: MuJoCo's simple PD plant can legitimately
@@ -117,6 +120,7 @@ def main() -> None:
                 right_backend=MujocoBackend(model_name="A1R"),
                 arm_spacing=args.arm_spacing,
                 safety=sim_safety,
+                **dual_mounting,
             )
             dual.enable()
             start_lab_dual(
@@ -127,6 +131,7 @@ def main() -> None:
             arm = Arm(
                 model,
                 backend=MujocoBackend(model_name=model),
+                mounting=mounting,
                 safety=sim_safety,
             )
             arm.enable()
@@ -135,7 +140,6 @@ def main() -> None:
                 tool_model=tool_model)
     else:
         # Real hardware
-        mounting = None if args.mount == "default" else args.mount
         with_gripper = args.gripper_compensation == "on"
         if args.arm == "both":
             from onero_sdk import DualArm
@@ -148,12 +152,7 @@ def main() -> None:
                 right_end_effector=make_gripper(),
                 arm_spacing=args.arm_spacing,
             )
-            if mounting is not None:
-                dual_kwargs.update(
-                    left_mounting=mounting,
-                    right_mounting=mounting,
-                )
-            dual = DualArm.create(**dual_kwargs)
+            dual = DualArm.create(**dual_kwargs, **dual_mounting)
             start_lab_dual(
                 dual, host=args.host, port=args.port, block=True,
                 left_tool_model=tool_model, right_tool_model=tool_model)

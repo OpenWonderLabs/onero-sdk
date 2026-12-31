@@ -92,16 +92,12 @@ def test_gravity_compensation_side_mount():
     """
     backend = MujocoBackend(model_name="A1R")
 
-    # Note: MuJoCo simulation itself uses world gravity [0,0,-9.81].
-    # The SDK's gravity_torques computes based on the model's gravity setting.
-    # In a real system, this test validates the gravity direction.
-    # In MuJoCo, we verify the API plumbing doesn't crash and produces
-    # non-zero gravity torques with the correct sign patterns.
     arm = Arm("A1R", backend=backend, mounting="side_mount_left")
     arm.enable()
 
     # Verify gravity direction is set correctly in the dynamics model
     g = arm.gravity_direction
+    assert np.allclose(backend._model.opt.gravity, g)
     assert np.allclose(g, [0.0, 9.81, 0.0], atol=0.01), \
         f"Expected gravity ~[0, 9.81, 0], got {g}"
 
@@ -243,6 +239,37 @@ def test_ceiling_mount_gravity():
 
     arm.disable()
     print("  [PASS] Ceiling mount gravity direction correct")
+
+
+def test_debugui_remount_updates_cached_dynamics_and_freedrive():
+    from onero_sdk.debugui.server import ArmAdapter
+
+    backend = MujocoBackend(model_name="A1R")
+    arm = Arm("A1R", backend=backend, world_frame=True, base_position=[0, -0.18, 0])
+    arm.enable()
+    arm.set_tcp([0, 0, 0.1])
+    adapter = ArmAdapter(arm)
+    try:
+        upright = np.array(arm.gravity_torque())
+        assert np.max(np.abs(upright)) > 0.1
+        pos, _ = arm.get_pose(frame="base")
+        state = adapter.set_mounting("ceiling")["state"]
+        assert np.allclose(state["pose"]["pos"], [pos[0], -pos[1] - 0.18, -pos[2]])
+        assert np.allclose(backend._model.opt.gravity, [0, 0, 9.81])
+        assert np.allclose(arm.gravity_torque(), -upright)
+
+        assert adapter.freedrive_start()["ok"]
+        assert not adapter.set_mounting("upright")["ok"]
+        deadline = time.monotonic() + 1
+        while not np.any(arm.state.torques) and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert np.allclose(arm.state.torques, -upright, atol=1e-4)
+        assert adapter.freedrive_stop()["ok"]
+        assert adapter.set_mounting("upright")["ok"]
+        assert np.allclose(arm.gravity_torque(), upright, atol=1e-4)
+    finally:
+        adapter.close()
+        arm.close()
 
 
 def test_freedrive_with_side_mount():

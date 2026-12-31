@@ -99,6 +99,10 @@ class MujocoBackend(ArmBackend):
     def num_joints(self) -> int:
         return self._nq
 
+    def set_simulation_gravity(self, gravity: np.ndarray) -> None:
+        """The fixed-base URDF simulates in base coordinates."""
+        self._model.opt.gravity[:] = gravity
+
     def enable(self) -> ArmState:
         self._enabled = True
         mujoco.mj_resetData(self._model, self._data)

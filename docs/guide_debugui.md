@@ -179,6 +179,10 @@ start_lab(arm, port=8090, block=True)
 
 零重力示教模式，对应 `arm.freedrive_enable(damping=…)` 和 `arm.freedrive_disable()`。
 
+**安装方式** 按钮使用 SDK 的预设名，可选 `upright`、`ceiling`、`a1_vertical`、`side_mount_left`、`side_mount_right`、`humanoid_left` 和 `humanoid_right`。左右臂可独立设置。切换后，3D 模型、末端位姿和重力补偿同步更新。面板中的重力向量按基座坐标系的 X、Y、Z 顺序显示。`humanoid_left` 和 `humanoid_right` 的基座 X 轴都朝上，因此重力向量相同，模型朝向不同。旧预设 `a1_vertical` 与 `humanoid_left` 的朝向相同。
+
+请在运动、Servo 和 Freedrive 均已停止时切换。真机请在使能前设置，仿真可在使能后切换。切换不会发送运动指令，也不会自动启动 Freedrive。设置对当前 Arm 的所有运动模式生效，重启服务后恢复启动配置。
+
 - **Enable**：进入 freedrive，可手动引导机械臂运动
 - **Disable**：退出 freedrive，机械臂保持当前位置
 - **damping**：关节阻尼（0=无阻力/感觉失重，0.5=轻阻尼，5.0=重阻尼）
@@ -216,6 +220,7 @@ Debug UI 暴露了完整的 REST API，可从其他工具调用：
 | `POST` | `/api/servo/start` | `{"kp":50,"kd":1.0}` | 启动 100 Hz 伺服 |
 | `POST` | `/api/servo/target` | `{"joints":[…],"velocities":[…]}` | 更新伺服目标 |
 | `POST` | `/api/servo/stop` | — | 停止伺服 |
+| `POST` | `/api/set_mounting` | `{"mounting":"side_mount_left"}` | 切换安装预设，返回更新后的 `state` |
 | `POST` | `/api/freedrive/start` | `{"damping":0.5}` | 进入 freedrive |
 | `POST` | `/api/freedrive/stop` | — | 退出 freedrive |
 | `POST` | `/api/gripper/enable` | — | 仅使能实体夹爪，不使能机械臂关节 |
@@ -230,8 +235,11 @@ Debug UI 暴露了完整的 REST API，可从其他工具调用：
   "model": "A1R",
   "num_joints": 7,
   "pose_frame": "world",
-  "R_world_base": [[0,1,0],[0,0,1],[1,0,0]],
-  "base_position": [0.0, 0.18, 0.0],
+  "R_world_base": [[0,-1,0],[0,0,-1],[1,0,0]],
+  "base_position": [0.0, -0.18, 0.0],
+  "mounting": "humanoid_right",
+  "gravity_direction": [-9.81, 0, 0],
+  "mounting_requires_disable": true,
   "tool_model": {
     "name": "omnipicker",
     "urdf": "omnipicker.urdf",
@@ -285,7 +293,7 @@ python -m onero_sdk.debugui --help
   --left-channel CHANNEL    双臂左臂 CAN 通道（默认: slcan1）
   --right-channel CHANNEL   双臂右臂 CAN 通道（默认: slcan0）
   --arm-spacing METERS      双臂基座间距（默认: 0.36 m）
-  --mount PRESET            安装方向；default 保留原版单/双臂默认值
+  --mount PRESET            真机或仿真的初始安装方向，default 使用单臂或双臂默认值
   --gripper-model {none,omnipicker,woan_picker}
                             浏览器视觉模型，不隐式选择硬件协议
   --gripper-protocol {none,omnipicker,onero}

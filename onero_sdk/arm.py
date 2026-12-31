@@ -34,7 +34,10 @@ from .compliance import ComplianceController
 from .safe_backend import SafeBackend
 from .gain_policy import GainPolicy, Stiffness
 from .arm_transforms import ArmTransformsMixin
-from .mounting import MountingPreset, MountingConfig
+from .mounting import (
+    MountingPreset, MountingConfig, resolve_mounting, get_mounting_rotation,
+    gravity_in_base_frame,
+)
 from .zero_offset_backend import ZeroOffsetBackend
 from .zero_calibration import (
     load_zero_offset, save_zero_offset, remove_zero_offset, validate_offsets,
@@ -136,10 +139,13 @@ class Arm(ArmTransformsMixin):
             )
 
         self._channel = channel or getattr(can_bus, "channel", None)
-        gain_backend = raw_backend
-        while isinstance(gain_backend, ZeroOffsetBackend):
-            gain_backend = gain_backend.inner
-        self._gain_backend = gain_backend if isinstance(gain_backend, CanBackend) else None
+        base_backend = raw_backend
+        while isinstance(base_backend, ZeroOffsetBackend):
+            base_backend = base_backend.inner
+        self._set_simulation_gravity = getattr(base_backend, "set_simulation_gravity", None)
+        if self._set_simulation_gravity is not None:
+            self._set_simulation_gravity(self._gravity_in_base)
+        self._gain_backend = base_backend if isinstance(base_backend, CanBackend) else None
         self._motor_gain_limits = (self._gain_backend.gain_limits
                                    if self._gain_backend is not None else None)
 
@@ -329,6 +335,35 @@ class Arm(ArmTransformsMixin):
     @property
     def enabled(self) -> bool:
         return self._enabled
+
+    @property
+    def mounting_requires_disable(self) -> bool:
+        """Only a simulator can be remounted with the joints enabled."""
+        return self._set_simulation_gravity is None
+
+    def set_mounting(self, mounting: Union[str, MountingPreset, MountingConfig]) -> None:
+        """Reorient an idle arm without resetting its base position, TCP or payload.
+
+        Stop real-time command streams first. Physical arms must be disabled.
+        """
+        config = resolve_mounting(mounting)
+        rotation = get_mounting_rotation(config)
+        gravity = gravity_in_base_frame(config)
+        if not self._motion_lock.acquire(blocking=False):
+            raise OneroError("Cannot change mounting during motion")
+        try:
+            self._check_no_freedrive()
+            if self.enabled and self.mounting_requires_disable:
+                raise OneroError("Cannot change mounting while hardware is enabled")
+            if self._dynamics is not None:
+                self._dynamics.set_gravity(gravity.tolist())
+            if self._set_simulation_gravity is not None:
+                self._set_simulation_gravity(gravity)
+            self._mounting_config = config
+            self._R_world_base = rotation
+            self._gravity_in_base = gravity
+        finally:
+            self._motion_lock.release()
 
     @property
     def with_gripper(self) -> bool:

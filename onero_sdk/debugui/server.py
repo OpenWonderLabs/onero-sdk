@@ -33,6 +33,7 @@ LabServer
       POST /[<side>/]api/servo/start      {"kp":50, "kd":1.0}
       POST /[<side>/]api/servo/target     {"joints":[…], "velocities":[…]}
       POST /[<side>/]api/servo/stop
+      POST /[<side>/]api/set_mounting    {"mounting":"upright"}
       POST /[<side>/]api/freedrive/start  {"damping":0.5}
       POST /[<side>/]api/freedrive/stop
       POST /[<side>/]api/gripper/enable
@@ -58,6 +59,8 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
 import numpy as np
+
+from ..mounting import MountingPreset
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +125,7 @@ class ArmAdapter:
         self._arm = arm
         self.side = side
         self._tool_model = get_tool_model(tool_model, side=side)
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
         # Worker thread for blocking motions
         self._cmd: Optional[dict] = None
@@ -248,12 +251,16 @@ class ArmAdapter:
             return
         self._last_joints = list(state.joints)
         self._last_torques = list(state.torques) if state.torques else [0.0] * len(state.joints)
-        try:
-            pos, rot = self._arm.get_pose()
-            self._last_pos = pos.tolist()
-            self._last_quat = _rot_to_quat(rot)
-        except Exception:
-            pass
+        self._refresh_pose()
+
+    def _refresh_pose(self) -> None:
+        with self._lock:
+            try:
+                pos, rot = self._arm.get_pose()
+                self._last_pos = pos.tolist()
+                self._last_quat = _rot_to_quat(rot)
+            except Exception:
+                pass
 
     def _refresh_state(self) -> None:
         """Read current state from hardware (called by SSE loop)."""
@@ -263,12 +270,7 @@ class ArmAdapter:
             self._last_torques = list(state.torques) if state.torques else [0.0] * len(state.joints)
         except Exception:
             pass
-        try:
-            pos, rot = self._arm.get_pose()
-            self._last_pos = pos.tolist()
-            self._last_quat = _rot_to_quat(rot)
-        except Exception:
-            pass
+        self._refresh_pose()
         gripper = getattr(self._arm, "gripper", None)
         refresh = getattr(gripper, "refresh", None)
         if refresh is not None:
@@ -278,6 +280,11 @@ class ArmAdapter:
                 pass
 
     def get_state_dict(self) -> dict:
+        # Publish the cached pose and its mounting transform as one snapshot.
+        with self._lock:
+            return self._state_dict()
+
+    def _state_dict(self) -> dict:
         arm = self._arm
         limits = arm.get_joint_limits()
         model_name = arm.model.name
@@ -292,6 +299,11 @@ class ArmAdapter:
             getattr(arm, "R_world_base", np.eye(3)), dtype=float)
         base_position = np.asarray(
             getattr(arm, "base_position_in_world", np.zeros(3)), dtype=float)
+        mounting = getattr(arm, "mounting", None)
+        preset = mounting.preset.value if mounting else None
+        if mounting and (mounting.yaw_offset_deg or mounting.pitch_offset_deg):
+            preset = MountingPreset.CUSTOM.value
+        gravity = getattr(arm, "gravity_direction", None)
         return {
             "side": self.side,
             "model": arm.model.name,
@@ -304,6 +316,9 @@ class ArmAdapter:
             "pose_frame": pose_frame,
             "R_world_base": rotation.tolist(),
             "base_position": base_position.tolist(),
+            "mounting": preset,
+            "gravity_direction": np.asarray(gravity).tolist() if gravity is not None else None,
+            "mounting_requires_disable": getattr(arm, "mounting_requires_disable", True),
             "tool_model": self._tool_model,
             "gripper": self._gripper_state_dict(),
             "enabled": arm.enabled,
@@ -350,8 +365,9 @@ class ArmAdapter:
     # ------------------------------------------------------------------
     def enable(self) -> dict:
         try:
-            state = self._arm.enable()
-            self._update_state(state)
+            with self._lock:
+                state = self._arm.enable()
+                self._update_state(state)
             self._last_msg = "enabled"
             self._last_fault = ""
             return {"ok": True, "msg": "enabled"}
@@ -474,11 +490,14 @@ class ArmAdapter:
     # ------------------------------------------------------------------
     def servo_start(self, kp: Optional[float] = None,
                     kd: Optional[float] = None) -> dict:
-        if self._servo_active:
-            return {"ok": True, "msg": "servo already active"}
         with self._lock:
+            if self._servo_active:
+                return {"ok": True, "msg": "servo already active"}
             if self._command_active or self._cmd is not None:
                 return {"ok": False, "msg": "motion already in progress"}
+            return self._start_servo_loop(kp, kd)
+
+    def _start_servo_loop(self, kp, kd) -> dict:
         if not self._arm.enabled:
             return {"ok": False, "msg": "arm not enabled"}
         # Stop any blocking motion first
@@ -554,25 +573,45 @@ class ArmAdapter:
     # ------------------------------------------------------------------
     # Freedrive
     # ------------------------------------------------------------------
-    def freedrive_start(self, damping: float = 0.5) -> dict:
-        if not self._arm.enabled:
-            return {"ok": False, "msg": "arm not enabled"}
+    def set_mounting(self, mounting: str) -> dict:
+        try:
+            preset = MountingPreset(mounting)
+            if preset == MountingPreset.CUSTOM:
+                raise ValueError
+        except ValueError:
+            return {"ok": False, "msg": "invalid mounting preset"}
         with self._lock:
+            if (self._command_active or self._servo_active or self._arm.is_freedrive
+                    or (self._servo_thread and self._servo_thread.is_alive())):
+                return {"ok": False, "msg": "stop motion, servo and freedrive first"}
+            try:
+                self._arm.set_mounting(preset)
+            except Exception as exc:
+                return {"ok": False, "msg": str(exc)}
+            self._refresh_pose()
+            self._last_msg = f"mounting: {preset.value}"
+            return {"ok": True, "msg": self._last_msg, "state": self._state_dict()}
+
+    def freedrive_start(self, damping: float = 0.5) -> dict:
+        with self._lock:
+            if not self._arm.enabled:
+                return {"ok": False, "msg": "arm not enabled"}
             if self._command_active or self._cmd is not None:
                 return {"ok": False, "msg": "motion already in progress"}
-        self.servo_stop()
-        try:
-            self._arm.freedrive_enable(damping=damping)
-            self._last_msg = f"freedrive (damping={damping})"
-            return {"ok": True, "msg": "freedrive enabled"}
-        except Exception as exc:
-            self._last_fault = str(exc)
-            return {"ok": False, "msg": str(exc)}
+            self.servo_stop()
+            try:
+                self._arm.freedrive_enable(damping=damping)
+                self._last_msg = f"freedrive (damping={damping})"
+                return {"ok": True, "msg": "freedrive enabled"}
+            except Exception as exc:
+                self._last_fault = str(exc)
+                return {"ok": False, "msg": str(exc)}
 
     def freedrive_stop(self) -> dict:
         try:
-            self._arm.freedrive_disable()
-            self._last_msg = "freedrive off"
+            with self._lock:
+                self._arm.freedrive_disable()
+                self._last_msg = "freedrive off"
             return {"ok": True, "msg": "freedrive disabled"}
         except Exception as exc:
             return {"ok": False, "msg": str(exc)}
@@ -836,6 +875,7 @@ class _LabHandler(BaseHTTPRequestHandler):
                                          body.get("joints", []),
                                          velocities=body.get("velocities")),
             "/api/servo/stop":       lambda: adapter.servo_stop(),
+            "/api/set_mounting":     lambda: adapter.set_mounting(body.get("mounting")),
             "/api/freedrive/start":  lambda: adapter.freedrive_start(
                                          damping=float(body.get("damping", 0.5))),
             "/api/freedrive/stop":   lambda: adapter.freedrive_stop(),
