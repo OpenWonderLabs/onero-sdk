@@ -4,11 +4,13 @@ import json
 import threading
 import time
 from types import SimpleNamespace
+from unittest.mock import Mock
 from urllib.request import Request, urlopen
 
 import numpy as np
 
-from onero_sdk.backend import ArmState
+from onero_sdk import Arm
+from onero_sdk.backend import ArmBackend, ArmState
 from onero_sdk.debugui.server import ArmAdapter, LabServer
 
 
@@ -110,6 +112,46 @@ def test_state_exposes_cartesian_frame_metadata():
         assert state["base_position"] == [0.1, 0.2, 0.3]
     finally:
         adapter.close()
+
+
+def test_http_mounting_updates_one_arm_and_rejects_enabled_hardware():
+    backend = Mock(spec=ArmBackend, num_joints=7)
+    backend.enable.return_value = RecordingArm().get_state()
+    arm = Arm("A1L", backend=backend, world_frame=True, base_position=[0, 0.18, 0])
+    left = ArmAdapter(arm, side="left")
+    right = ArmAdapter(RecordingArm(), side="right")
+    server = LabServer(adapters={"left": left, "right": right}, dual_mode=True,
+                       host="127.0.0.1", port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    host, port = server.server_address
+
+    def change(preset):
+        request = Request(f"http://{host}:{port}/left/api/set_mounting",
+                          data=json.dumps({"mounting": preset}).encode(),
+                          headers={"Content-Type": "application/json"})
+        with urlopen(request, timeout=2) as response:
+            return json.load(response)
+
+    try:
+        right_before = right.get_state_dict()
+        state = change("side_mount_left")["state"]
+        assert state["mounting"] == "side_mount_left"
+        assert state["gravity_direction"] == [0, 9.81, 0]
+        assert state["mounting_requires_disable"]
+        assert state["base_position"] == [0, 0.18, 0]
+        assert state["R_world_base"] == [[1, 0, 0], [0, 0, 1], [0, -1, 0]]
+        assert np.allclose(state["pose"]["pos"], arm.get_pose()[0])
+        for invalid in (None, "custom", "unknown"):
+            assert not change(invalid)["ok"]
+        assert left.enable()["ok"]
+        assert not change("ceiling")["ok"]
+        assert left.get_state_dict()["mounting"] == "side_mount_left"
+        assert right.get_state_dict() == right_before
+        backend.command.assert_not_called()
+    finally:
+        server.shutdown()
+        server.close()
+        arm.close()
 
 
 def test_state_exposes_selected_visual_tool_model():

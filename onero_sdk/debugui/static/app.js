@@ -23,6 +23,10 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 // ─────────────────────────────────────────────────────────────
 
 const SIDES = ['left', 'right'];
+const MOUNTINGS = [
+  'upright', 'ceiling', 'a1_vertical',
+  'side_mount_left', 'side_mount_right', 'humanoid_left', 'humanoid_right',
+];
 
 // These defaults are overwritten once /api/state is fetched
 const CFG = {
@@ -594,6 +598,31 @@ function sendCartesian(side, mode) {
 // 5.  Panel rendering
 // ─────────────────────────────────────────────────────────────
 
+function updateMountingControls(side) {
+  const card = document.getElementById(`${side}_card_freedrive`);
+  if (!card) return;
+  const s = armState[side];
+  const selected = s.mounting;
+  const locked = s.mountPending || s.freedrive || s.servo_active || s.command_active
+    || (s.mounting_requires_disable && s.enabled);
+  card.querySelectorAll('[data-mount]').forEach(btn => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.mount === selected));
+    btn.disabled = !selected || locked;
+  });
+  card.querySelector(`#${side}_fd_start`).disabled =
+    !s.enabled || s.freedrive || s.command_active || Boolean(s.mountPending);
+  const gravity = s.gravity_direction?.map(v => Number(v.toFixed(2))).join(', ');
+  card.querySelector('.mountGravity').textContent = gravity
+    ? `基座重力 [${gravity}] m/s²` : '';
+  card.querySelector('.mountHint').textContent =
+    s.mountPending ? '正在切换安装方式…' :
+    s.freedrive ? '退出 Freedrive 后可切换安装方式。' :
+    s.servo_active || s.command_active ? '停止运动和 Servo 后可切换安装方式。' :
+    s.mounting_requires_disable && s.enabled ? '真机需在未使能时设置安装方式。' :
+    selected === 'custom' ? '当前为 custom，选择预设将替换此配置。' :
+    '请按实际安装方向选择，重力补偿将同步更新。';
+}
+
 function renderPanel(side) {
   const c      = CFG[side];
   const s      = armState[side];
@@ -731,6 +760,16 @@ ${hasGripper ? `
 
 <!-- Freedrive -->
 <div class="modeCard" id="${side}_card_freedrive">
+  <div class="mountHeader">
+    <strong>安装方式</strong>
+    <span class="mountGravity"></span>
+  </div>
+  <div class="mountOptions" role="group" aria-label="安装方式">
+    ${MOUNTINGS.map(preset =>
+      `<button data-mount="${preset}">${preset}</button>`
+    ).join('')}
+  </div>
+  <div class="mountHint"></div>
   <div class="cardToolbar">
     <button class="btn ok"   id="${side}_fd_start">Enable</button>
     <button class="btn warn" id="${side}_fd_stop">Disable</button>
@@ -859,6 +898,24 @@ ${hasGripper ? `
   }
 
   // ── Freedrive buttons ─────────────────────────────
+  updateMountingControls(side);
+  panel.querySelectorAll('[data-mount]').forEach(btn => {
+    btn.onclick = async () => {
+      if (btn.getAttribute('aria-pressed') === 'true' || s.mountPending) return;
+      s.mountPending = true;
+      updateMountingControls(side);
+      try {
+        const result = await api(side, 'set_mounting', { mounting: btn.dataset.mount });
+        if (result.ok) applyState(side, result.state);
+        setStatus(side, result.ok ? `已切换为 ${btn.dataset.mount}` : result.msg);
+      } catch (err) {
+        setStatus(side, `安装方式切换失败：${err.message}`);
+      } finally {
+        s.mountPending = false;
+        updateMountingControls(side);
+      }
+    };
+  });
   panel.querySelector(`#${side}_fd_start`).onclick = () => {
     const damp = parseFloat(panel.querySelector(`#${side}_fd_damp`).value);
     api(side, 'freedrive/start', { damping: damp })
@@ -1010,6 +1067,10 @@ function applyState(side, data) {
   if (data.joints && data.joints.length > 0) {
     const nextErrorSeq = Number(data.error_seq || 0);
     const hasNewError = nextErrorSeq > s.error_seq;
+    const mountChanged = s.mounting !== data.mounting;
+    const refreshMounting = mountChanged || s.enabled !== data.enabled ||
+      s.freedrive !== data.freedrive || s.servo_active !== data.servo_active ||
+      s.command_active !== data.command_active;
     applyFrameConfig(side, data);
     s.joints        = data.joints;
     s.limits        = data.limits || s.limits;
@@ -1018,6 +1079,10 @@ function applyState(side, data) {
     s.freedrive     = data.freedrive;
     s.servo_active  = data.servo_active;
     s.command_active = Boolean(data.command_active);
+    s.mounting = data.mounting;
+    s.mounting_requires_disable = data.mounting_requires_disable;
+    s.gravity_direction = data.gravity_direction;
+    if (refreshMounting) updateMountingControls(side);
     s.end_effector  = data.pose || null;
     s.tool_model    = data.tool_model || null;
     s.gripper       = data.gripper || null;
@@ -1036,10 +1101,11 @@ function applyState(side, data) {
     if (control && cartesianBallMode[side] && !control.dragging) {
       control.enabled = !s.command_active;
     }
-    if (hasNewError && cartesianBallMode[side] && control && !control.dragging && data.pose) {
+    if ((hasNewError || mountChanged) && cartesianBallMode[side] && control && !control.dragging && data.pose) {
       const mode = cartesianBallMode[side];
       ballMeshes[side].position.copy(eeToScene(data.pose.pos, side));
       setCartesianInputs(side, mode, data.pose.pos);
+      updateCartesianToolGhost(side);
       cartesianDirty[side] = false;
     }
 

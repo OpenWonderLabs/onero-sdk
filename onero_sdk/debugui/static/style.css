@@ -330,6 +330,42 @@ body {
 .gainRow input { width: 56px; }
 .gainRow label { color: #8db4e0; }
 
+/* ── Freedrive mounting ──────────────────────────── */
+.mountHeader, .mountOptions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.mountHeader { justify-content: space-between; font-size: 12px; }
+.mountGravity { color: #a8c0d9; font-variant-numeric: tabular-nums; }
+.mountOptions button {
+  flex: 1 0 calc(25% - 5px);
+  min-width: max-content;
+  padding: 5px 8px;
+  font-size: 12px;
+  color: #cfe1ff;
+  background: #171f30;
+  border: 1px solid #39506f;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.mountOptions button:nth-child(-n+3) { flex-basis: calc(33.333% - 5px); }
+@media (max-width: 1250px) {
+  .mountOptions button:nth-child(n+4) { flex-basis: calc(50% - 5px); }
+}
+.mountOptions button:hover:enabled { border-color: #8db4e0; }
+.mountOptions [aria-pressed="true"] {
+  background: #2d6cdf;
+  border-color: #5893ff;
+  color: #fff;
+}
+.mountOptions button:disabled, .btn:disabled { cursor: not-allowed; }
+.mountOptions [aria-pressed="false"]:disabled, .btn:disabled { opacity: .5; }
+.mountHint { color: #a8b6cb; font-size: 11px; margin-bottom: 10px; }
+
 /* ── Servo active indicator ──────────────────────── */
 .servoActive {
   display: inline-block;
