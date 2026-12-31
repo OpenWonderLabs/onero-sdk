@@ -1,0 +1,28 @@
+README.md
+  s_c354ec5d47f64a::t_da75cf7d784781 7
+onero_sdk/__init__.py
+  s_c354ec5d47f64a::t_3692011e768a7b 106
+pyproject.toml
+  s_c354ec5d47f64a::t_4dec3b4b50a6bc 7
+README_en.md
+  s_c354ec5d47f64a::t_b8c098fd5edb52 7
+tests/test_release_metadata.py
+  s_c354ec5d47f64a::t_a1fc937b851fab 16-17
+  s_c354ec5d47f64a::t_12a9628e032420 44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a1dd1f6e82a9646014c9fc09a46210b5b4832e98",
+  "prompts": {},
+  "sessions": {
+    "s_c354ec5d47f64a": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2caab-2086-7096-a2ed-d278b9a554cc",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Albert Lv <altair.albert@gmail.com>"
+    }
+  }
+}
